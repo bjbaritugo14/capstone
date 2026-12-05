@@ -2,15 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Models\Barangay;
 use App\Models\AccidentImage;
+use App\Models\Barangay;
 use App\Models\IncidentLocation;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\VehicularAccident;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class MobileVehicularAccidentApiTest extends TestCase
@@ -137,8 +141,31 @@ class MobileVehicularAccidentApiTest extends TestCase
         ]);
     }
 
-    public function test_mobile_accident_photo_paths_are_public_urls_but_updates_keep_storage_paths(): void
+    public static function photoStorageCases(): array
     {
+        return ['local' => [false], 'supabase' => [true]];
+    }
+
+    #[DataProvider('photoStorageCases')]
+    public function test_mobile_accident_photo_paths_are_public_urls_but_updates_keep_storage_paths(bool $remote): void
+    {
+        Storage::fake('public');
+        $path = $remote ? 'supabase://mobile-evidence/laravel/accident-photos/scene.jpg' : 'accident-photos/scene.jpg';
+        $expectedUrl = $remote
+            ? 'https://evidence.test/storage/v1/object/sign/mobile-evidence/laravel/accident-photos/scene.jpg?token='.str_repeat('a', 400)
+            : url('storage/accident-photos/scene.jpg');
+        if ($remote) {
+            config(['services.supabase' => [
+                'url' => 'https://evidence.test', 'anon_key' => 'test-key',
+                'media_email' => 'media@example.test', 'media_password' => 'test-password',
+            ]]);
+            Http::fake([
+                '*/auth/v1/token*' => Http::response(['access_token' => 'test-token']),
+                '*/storage/v1/object/sign/*' => Http::response(['signedURL' => substr($expectedUrl, strlen('https://evidence.test/storage/v1'))]),
+            ]);
+        } else {
+            Storage::disk('public')->put($path, 'retained-photo');
+        }
         $user = $this->createFieldUser();
         $barangay = Barangay::create([
             'barangay_name' => 'Asbang',
@@ -174,14 +201,14 @@ class MobileVehicularAccidentApiTest extends TestCase
 
         AccidentImage::create([
             'accident_id' => $accident->accident_id,
-            'image_path' => 'accident-photos/scene.jpg',
+            'image_path' => $path,
         ]);
 
         Sanctum::actingAs($user);
 
         $photoUrl = $this->getJson('/api/vehicular-accidents')
             ->assertOk()
-            ->assertJsonPath('0.photos.0', url('storage/accident-photos/scene.jpg'))
+            ->assertJsonPath('0.photos.0', $expectedUrl)
             ->json('0.photos.0');
 
         $this->putJson("/api/vehicular-accidents/{$accident->accident_id}", [
@@ -201,16 +228,21 @@ class MobileVehicularAccidentApiTest extends TestCase
             'longitude' => '125.166607',
             'existing_photos' => [$photoUrl],
         ])->assertOk()
-            ->assertJsonPath('photos.0', url('storage/accident-photos/scene.jpg'));
+            ->assertJsonPath('photos.0', $expectedUrl);
 
         $this->assertDatabaseHas('accident_images', [
             'accident_id' => $accident->accident_id,
-            'image_path' => 'accident-photos/scene.jpg',
+            'image_path' => $path,
         ]);
 
         $this->assertDatabaseMissing('accident_images', [
             'image_path' => $photoUrl,
         ]);
+        if ($remote) {
+            Http::assertNotSent(fn (Request $request) => $request->method() === 'DELETE');
+        } else {
+            Storage::disk('public')->assertExists($path);
+        }
     }
 
     private function createFieldUser(): User

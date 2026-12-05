@@ -39,7 +39,12 @@
                             <td>{{ $item['medical_kits'] }}</td>
                             <td>Php {{ number_format($item['cash_assistance']) }}</td>
                             <td>{{ $item['priority'] }}</td>
-                            <td>{{ $item['rule'] }}</td>
+                            <td>
+                                {{ $item['rule'] }}
+                                @if($item['ai_refinement'])
+                                    <p class="item-note">{{ $item['ai_refinement']['message'] }}</p>
+                                @endif
+                            </td>
                         </tr>
                     @empty
                         <tr>

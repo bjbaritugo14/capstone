@@ -38,6 +38,7 @@ class DswdRecommendationController extends Controller
                     'members' => $members,
                     'food_packs' => $recommendation->food_packs,
                     'medicine_kits' => $recommendation->medicine_kits,
+                    'ai_refinement' => $inputs['ai_refinement'] ?? null,
                     'cash_assistance' => $recommendation->cash_assistance,
                     'generated_by' => $recommendation->generator?->full_name ?? 'Unknown user',
                     'generated_at' => $recommendation->generated_at,

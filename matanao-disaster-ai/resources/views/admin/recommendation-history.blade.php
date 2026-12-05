@@ -121,6 +121,9 @@
                 <p class="item-note"><strong>Triggered Rule:</strong> {{ $item['rule_trigger'] }}</p>
                 <p class="item-note"><strong>Output Summary:</strong> {{ $item['output_summary'] }}</p>
                 <p class="item-note"><strong>Basis:</strong> {{ $item['basis'] }}</p>
+                @if($item['ai_refinement'])
+                    <p class="item-note">{{ $item['ai_refinement']['message'] }}</p>
+                @endif
             </div>
         @empty
             <div class="stack-item">

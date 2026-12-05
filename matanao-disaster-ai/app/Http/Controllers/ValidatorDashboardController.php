@@ -10,6 +10,7 @@ use App\Models\DamageReport;
 use App\Models\IncidentLocation;
 use App\Models\ReportImage;
 use App\Models\VehicularAccident;
+use App\Support\EvidenceImage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -132,7 +133,7 @@ class ValidatorDashboardController extends Controller
                 }
 
                 foreach ($request->file($familyPhotosKey) as $photo) {
-                    $path = $photo->store('report-photos', 'public');
+                    $path = EvidenceImage::store($photo, 'report-photos');
 
                     ReportImage::create([
                         'report_id' => $report->report_id,
@@ -144,7 +145,7 @@ class ValidatorDashboardController extends Controller
 
             if ($request->hasFile('photos')) {
                 foreach ($request->file('photos') as $photo) {
-                    $path = $photo->store('report-photos', 'public');
+                    $path = EvidenceImage::store($photo, 'report-photos');
 
                     ReportImage::create([
                         'report_id' => $report->report_id,
@@ -243,7 +244,7 @@ class ValidatorDashboardController extends Controller
 
             if ($request->hasFile('photos')) {
                 foreach ($request->file('photos') as $photo) {
-                    $path = $photo->store('accident-photos', 'public');
+                    $path = EvidenceImage::store($photo, 'accident-photos');
 
                     AccidentImage::create([
                         'accident_id' => $accident->accident_id,

@@ -5,13 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AccidentImage;
 use App\Models\AccidentInvolvedPerson;
-use App\Models\AccidentValidation;
 use App\Models\Barangay;
 use App\Models\IncidentLocation;
 use App\Models\VehicularAccident;
+use App\Support\EvidenceImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class MobileVehicularAccidentController extends Controller
@@ -85,7 +84,7 @@ class MobileVehicularAccidentController extends Controller
         // Store uploaded photos
         if ($request->hasFile('photos')) {
             foreach ($request->file('photos') as $photo) {
-                $path = $photo->store('accident-photos', 'public');
+                $path = EvidenceImage::store($photo, 'accident-photos');
                 AccidentImage::create([
                     'accident_id' => $accident->accident_id,
                     'image_path' => $path,
@@ -127,6 +126,12 @@ class MobileVehicularAccidentController extends Controller
             $validated['longitude'] ?? null,
         );
 
+        $keptPaths = array_map($this->storedImagePath(...), $request->input('existing_photos', []));
+        $originalPaths = $vehicularAccident->images->map(fn (AccidentImage $image) => $this->storedImagePath($image->image_path))->all();
+        if (array_diff($keptPaths, $originalPaths) !== []) {
+            throw ValidationException::withMessages(['existing_photos' => 'Only photos already attached to this accident can be retained.']);
+        }
+
         $vehicularAccident->location()->update([
             'barangay_id' => $barangay->barangay_id,
             'latitude' => $coordinates['lat'],
@@ -162,9 +167,12 @@ class MobileVehicularAccidentController extends Controller
             ]);
         }
 
-        // Delete old images
+        // Only remove files that were not retained by this edit.
         foreach ($vehicularAccident->images as $image) {
-            Storage::disk('public')->delete($this->storedImagePath($image->image_path));
+            $path = $this->storedImagePath($image->image_path);
+            if (! in_array($path, $keptPaths, true)) {
+                EvidenceImage::delete($path);
+            }
         }
         $vehicularAccident->images()->delete();
 
@@ -185,7 +193,7 @@ class MobileVehicularAccidentController extends Controller
         // Store new uploaded photos
         if ($request->hasFile('photos')) {
             foreach ($request->file('photos') as $photo) {
-                $path = $photo->store('accident-photos', 'public');
+                $path = EvidenceImage::store($photo, 'accident-photos');
                 AccidentImage::create([
                     'accident_id' => $vehicularAccident->accident_id,
                     'image_path' => $path,
@@ -207,7 +215,7 @@ class MobileVehicularAccidentController extends Controller
 
         // Delete stored images
         foreach ($vehicularAccident->images as $image) {
-            Storage::disk('public')->delete($this->storedImagePath($image->image_path));
+            EvidenceImage::delete($this->storedImagePath($image->image_path));
         }
 
         $vehicularAccident->delete();
@@ -239,7 +247,7 @@ class MobileVehicularAccidentController extends Controller
             'photos' => ['nullable', 'array'],
             'photos.*' => ['file', 'image', 'max:10240'],
             'existing_photos' => ['nullable', 'array'],
-            'existing_photos.*' => ['string', 'max:255'],
+            'existing_photos.*' => ['string', 'max:4096'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'incidentDate' => ['required', 'date'],
@@ -417,29 +425,11 @@ class MobileVehicularAccidentController extends Controller
     {
         $storedPath = $this->storedImagePath($path);
 
-        return $storedPath === null ? '' : \App\Support\EvidenceImage::url($storedPath);
+        return $storedPath === null ? '' : EvidenceImage::url($storedPath);
     }
 
     protected function storedImagePath(mixed $path): ?string
     {
-        $value = trim(str_replace('\\', '/', (string) $path));
-
-        if ($value === '') {
-            return null;
-        }
-
-        if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://')) {
-            $value = rawurldecode((string) parse_url($value, PHP_URL_PATH));
-        }
-
-        $value = ltrim($value, '/');
-
-        foreach (['public/storage/', 'storage/'] as $prefix) {
-            if (str_starts_with($value, $prefix)) {
-                $value = substr($value, strlen($prefix));
-            }
-        }
-
-        return $value === '' ? null : $value;
+        return EvidenceImage::storedPath($path);
     }
 }

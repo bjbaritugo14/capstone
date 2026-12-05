@@ -9,9 +9,13 @@ use App\Models\IncidentLocation;
 use App\Models\ResourceRecommendation;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\DecisionTreeRecommendationService;
+use App\Services\OllamaRecommendationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AuditTrailTest extends TestCase
@@ -80,6 +84,7 @@ class AuditTrailTest extends TestCase
 
     public function test_recommendation_generation_is_recorded_in_the_audit_trail(): void
     {
+        config(['services.ollama.enabled' => true, 'services.ollama.model' => 'test-local-model']);
         Http::fake([
             '*' => Http::response([
                 'response' => json_encode([
@@ -123,6 +128,57 @@ class AuditTrailTest extends TestCase
         $this->assertSame('Flood', $recommendation->input_snapshot['disaster_type']);
         $this->assertSame('Asbang', $recommendation->input_snapshot['barangay']);
         $this->assertSame(2, $recommendation->input_snapshot['affected_structures']);
+    }
+
+    public function test_disabled_refinement_keeps_decision_tree_recommendations(): void
+    {
+        config(['services.ollama.enabled' => false]);
+        Http::preventStrayRequests();
+        Http::fake();
+        $user = $this->createUserForRole('mdrrmo', 'cloud@example.test', 'Cloud Test');
+        $report = $this->createDamageReport($user, $this->createBarangay('Asbang'), 'validated');
+
+        $recommendation = app(OllamaRecommendationService::class)->generate($report);
+
+        $this->assertSame('decision_tree', $recommendation['source']);
+        $this->assertArrayHasKey('food_packs', $recommendation);
+        Http::assertNothingSent();
+    }
+
+    public static function refinementFailureCases(): array
+    {
+        return ['local connection' => ['local', 'connection_failed'], 'missing cloud key' => ['cloud', 'api_key_not_configured']];
+    }
+
+    #[DataProvider('refinementFailureCases')]
+    public function test_unavailable_refinement_is_saved_and_visible_in_the_page_and_api(string $mode, string $reason): void
+    {
+        config([
+            'services.ollama.enabled' => true, 'services.ollama.model' => 'test-model',
+            'services.ollama.mode' => $mode, 'services.ollama.api_key' => '',
+        ]);
+        Http::fake(fn () => throw new ConnectionException('Connection refused.'));
+        $user = $this->createUserForRole('mdrrmo', 'fallback@example.test', 'Fallback Test');
+        $report = $this->createDamageReport($user, $this->createBarangay('Asbang'), 'validated');
+        $original = app(DecisionTreeRecommendationService::class)->generate($report);
+
+        $this->actingAs($user)->withSession(['role' => 'mdrrmo'])
+            ->post(route('recommendations.generate', $report))
+            ->assertRedirect(route('recommendations.index'))
+            ->assertSessionHas('status', fn (string $message) => str_contains($message, 'AI refinement unavailable'));
+
+        $saved = ResourceRecommendation::firstOrFail();
+        $this->assertSame($original['basis'], $saved->basis);
+        $this->assertSame($original['food_packs'], $saved->food_packs);
+        $this->assertSame($original['medicine_kits'], $saved->medicine_kits);
+        $this->assertSame($original['cash_assistance'], $saved->cash_assistance);
+        $this->assertSame('decision_tree', $saved->source);
+        $this->assertSame('unavailable', $saved->input_snapshot['ai_refinement']['status']);
+        $this->get(route('recommendations.index'))->assertOk()->assertSee('AI refinement unavailable');
+        $this->getJson('/api/recommendations')->assertOk()
+            ->assertJsonPath('0.ai_refinement.status', 'unavailable')
+            ->assertJsonPath('0.ai_refinement.reason', $reason);
+        $this->assertSame($reason, AuditLog::where('action', 'recommendation_generated')->firstOrFail()->details['ai_refinement']['reason']);
     }
 
     public function test_admin_audit_trail_page_filters_logs_by_module_and_search(): void

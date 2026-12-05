@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Barangay;
 use App\Models\DamageReport;
+use App\Support\EvidenceImage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 class AffectedFamilyController extends Controller
@@ -105,7 +105,7 @@ class AffectedFamilyController extends Controller
     {
         // Delete associated images from storage
         foreach ($report->images as $image) {
-            Storage::disk('public')->delete($image->image_path);
+            EvidenceImage::delete($image->image_path);
         }
 
         // Delete related records

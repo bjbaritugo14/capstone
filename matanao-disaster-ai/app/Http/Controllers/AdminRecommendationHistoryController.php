@@ -43,6 +43,7 @@ class AdminRecommendationHistoryController extends Controller
                     'output_summary' => $this->outputSummary($recommendation->food_packs, $recommendation->medicine_kits, $recommendation->cash_assistance),
                     'basis' => $recommendation->basis ?: $this->basis($severity, $families, $structures),
                     'source' => $recommendation->source ?: 'decision_tree',
+                    'ai_refinement' => $snapshot['ai_refinement'] ?? null,
                 ];
             })
             ->values()

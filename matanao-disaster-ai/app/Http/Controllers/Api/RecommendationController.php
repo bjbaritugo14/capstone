@@ -27,6 +27,7 @@ class RecommendationController extends Controller
                     'cash_assistance' => $recommendation->cash_assistance,
                     'basis' => $recommendation->basis,
                     'source' => $recommendation->source,
+                    'ai_refinement' => $inputs['ai_refinement'] ?? null,
                     'inputs' => $recommendation->input_snapshot,
                     'priority_level' => $this->priorityLabel($inputs['priority'] ?? null, $inputs['damage_severity'] ?? $recommendation->report?->damage_severity),
                     'generated_at' => $recommendation->generated_at,

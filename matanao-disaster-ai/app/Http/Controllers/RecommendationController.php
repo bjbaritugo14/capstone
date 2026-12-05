@@ -7,6 +7,7 @@ use App\Models\ResourceRecommendation;
 use App\Services\AuditTrailService;
 use App\Services\OllamaRecommendationService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -28,6 +29,7 @@ class RecommendationController extends Controller
                     'families' => $inputs['affected_families'] ?? $recommendation->report?->affected_families ?? 0,
                     'food_packs' => $recommendation->food_packs,
                     'medical_kits' => $recommendation->medicine_kits,
+                    'ai_refinement' => $inputs['ai_refinement'] ?? null,
                     'cash_assistance' => $recommendation->cash_assistance,
                     'priority' => $this->priorityLabel($inputs['priority'] ?? null, $inputs['damage_severity'] ?? $recommendation->report?->damage_severity),
                     'rule' => $recommendation->basis
@@ -46,7 +48,7 @@ class RecommendationController extends Controller
         return view('recommendations.index', compact('items', 'reportsForGeneration'));
     }
 
-    public function generate(DamageReport $report, OllamaRecommendationService $ollama, AuditTrailService $auditTrail, \Illuminate\Http\Request $request): RedirectResponse
+    public function generate(DamageReport $report, OllamaRecommendationService $ollama, AuditTrailService $auditTrail, Request $request): RedirectResponse
     {
         abort_if($report->status !== 'validated', 403, 'Only validated reports can be used for recommendation generation.');
 
@@ -64,7 +66,7 @@ class RecommendationController extends Controller
                 'medicine_kits' => $result['medicine_kits'],
                 'basis' => $result['basis'],
                 'source' => $result['source'],
-                'input_snapshot' => $result['inputs'],
+                'input_snapshot' => [...$result['inputs'], 'ai_refinement' => $result['ai_refinement']],
                 'generated_at' => now(),
             ],
         );
@@ -85,6 +87,7 @@ class RecommendationController extends Controller
                 'report_code' => $this->reportCode($report),
                 'barangay' => $report->location?->barangay?->barangay_name ?? 'Unassigned',
                 'source' => $source,
+                'ai_refinement' => $result['ai_refinement'],
                 'food_packs' => $recommendation->food_packs,
                 'medicine_kits' => $recommendation->medicine_kits,
                 'cash_assistance' => $recommendation->cash_assistance,
@@ -95,7 +98,7 @@ class RecommendationController extends Controller
 
         return redirect()
             ->route('recommendations.index')
-            ->with('status', 'Recommendation generated using '.$source.'. '.$result['basis']);
+            ->with('status', 'Recommendation generated using '.$source.'. '.$result['ai_refinement']['message'].' '.$result['basis']);
     }
 
     protected function priorityLabel(?string $priority, ?string $severity): string

@@ -8,9 +8,9 @@ use App\Models\Barangay;
 use App\Models\DamageReport;
 use App\Models\IncidentLocation;
 use App\Models\ReportImage;
+use App\Support\EvidenceImage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class MobileReportController extends Controller
@@ -108,7 +108,7 @@ class MobileReportController extends Controller
                 $familyPhotosKey = "family_photos_{$index}";
                 if ($request->hasFile($familyPhotosKey)) {
                     foreach ($request->file($familyPhotosKey) as $photo) {
-                        $path = $photo->store('report-photos', 'public');
+                        $path = EvidenceImage::store($photo, 'report-photos');
                         ReportImage::create([
                             'report_id' => $report->report_id,
                             'family_id' => $familyRecord->family_id,
@@ -121,7 +121,7 @@ class MobileReportController extends Controller
             // Store top-level photos (backward compat)
             if ($request->hasFile('photos')) {
                 foreach ($request->file('photos') as $photo) {
-                    $path = $photo->store('report-photos', 'public');
+                    $path = EvidenceImage::store($photo, 'report-photos');
                     ReportImage::create([
                         'report_id' => $report->report_id,
                         'image_path' => $path,
@@ -194,6 +194,18 @@ class MobileReportController extends Controller
             $families,
         );
 
+        $originalPaths = $report->images->map(fn (ReportImage $image) => $this->storedImagePath($image->image_path))->all();
+        $keptPaths = [];
+        foreach (array_keys($families) as $index) {
+            foreach ($request->input("existing_family_photos_{$index}", []) as $existingPath) {
+                $path = $this->storedImagePath($existingPath);
+                if (! in_array($path, $originalPaths, true)) {
+                    throw ValidationException::withMessages(["existing_family_photos_{$index}" => 'Only photos already attached to this report can be retained.']);
+                }
+                $keptPaths[] = $path;
+            }
+        }
+
         $report->location()->update([
             'barangay_id' => $barangay->barangay_id,
             'latitude' => $coordinates['lat'],
@@ -211,9 +223,12 @@ class MobileReportController extends Controller
             'status' => $report->status === 'returned' ? 'pending' : $report->status,
         ]);
 
-        // Delete old images from storage
+        // Only remove files that were not retained by this edit.
         foreach ($report->images as $image) {
-            Storage::disk('public')->delete($this->storedImagePath($image->image_path));
+            $path = $this->storedImagePath($image->image_path);
+            if (! in_array($path, $keptPaths, true)) {
+                EvidenceImage::delete($path);
+            }
         }
         $report->images()->delete();
 
@@ -238,7 +253,7 @@ class MobileReportController extends Controller
             $familyPhotosKey = "family_photos_{$index}";
             if ($request->hasFile($familyPhotosKey)) {
                 foreach ($request->file($familyPhotosKey) as $photo) {
-                    $path = $photo->store('report-photos', 'public');
+                    $path = EvidenceImage::store($photo, 'report-photos');
                     ReportImage::create([
                         'report_id' => $report->report_id,
                         'family_id' => $familyRecord->family_id,
@@ -267,7 +282,7 @@ class MobileReportController extends Controller
         // Store top-level photos
         if ($request->hasFile('photos')) {
             foreach ($request->file('photos') as $photo) {
-                $path = $photo->store('report-photos', 'public');
+                $path = EvidenceImage::store($photo, 'report-photos');
                 ReportImage::create([
                     'report_id' => $report->report_id,
                     'image_path' => $path,
@@ -292,6 +307,10 @@ class MobileReportController extends Controller
                 $rules[$key] = ['nullable', 'array'];
                 $rules[$key.'.*'] = ['file', 'image', 'max:10240'];
             }
+            if (preg_match('/^existing_family_photos_\d+$/', $key)) {
+                $rules[$key] = ['nullable', 'array'];
+                $rules[$key.'.*'] = ['string', 'max:4096'];
+            }
         }
 
         return $rules;
@@ -303,7 +322,7 @@ class MobileReportController extends Controller
 
         // Delete stored images
         foreach ($report->images as $image) {
-            Storage::disk('public')->delete($this->storedImagePath($image->image_path));
+            EvidenceImage::delete($this->storedImagePath($image->image_path));
         }
 
         $report->delete();
@@ -487,29 +506,11 @@ class MobileReportController extends Controller
     {
         $storedPath = $this->storedImagePath($path);
 
-        return $storedPath === null ? '' : \App\Support\EvidenceImage::url($storedPath);
+        return $storedPath === null ? '' : EvidenceImage::url($storedPath);
     }
 
     protected function storedImagePath(mixed $path): ?string
     {
-        $value = trim(str_replace('\\', '/', (string) $path));
-
-        if ($value === '') {
-            return null;
-        }
-
-        if (str_starts_with($value, 'http://') || str_starts_with($value, 'https://')) {
-            $value = rawurldecode((string) parse_url($value, PHP_URL_PATH));
-        }
-
-        $value = ltrim($value, '/');
-
-        foreach (['public/storage/', 'storage/'] as $prefix) {
-            if (str_starts_with($value, $prefix)) {
-                $value = substr($value, strlen($prefix));
-            }
-        }
-
-        return $value === '' ? null : $value;
+        return EvidenceImage::storedPath($path);
     }
 }

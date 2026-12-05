@@ -32,6 +32,40 @@
         opacity: 0.75;
         pointer-events: none;
     }
+    .coordinate-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .coordinate-dialog {
+        position: fixed;
+        width: min(680px, calc(100% - 24px));
+        max-height: calc(100% - 24px);
+        padding: 20px;
+    }
+    .coordinate-dialog::backdrop {
+        background: rgba(15, 23, 42, 0.55);
+    }
+    .coordinate-map-shell {
+        position: relative;
+        margin: 12px 0;
+    }
+    .coordinate-map-shell::after {
+        content: '+';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 500;
+        color: #1e293b;
+        text-shadow: 0 0 3px #fff;
+        font: bold 24px/1 sans-serif;
+        pointer-events: none;
+    }
+    #coordinate-picker-map {
+        height: min(55dvh, 420px);
+        cursor: crosshair;
+    }
 </style>
 @endsection
 
@@ -251,19 +285,22 @@
                         <strong>Primary GPS Coordinates</strong>
                         <p class="validator-muted">Leave blank to use the first family GPS point.</p>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-geo js-fill-location">
-                        <x-icon name="map-pin" />
-                        <span>Use My Location</span>
-                    </button>
+                    <div class="coordinate-actions">
+                        <button type="button" class="btn btn-secondary btn-geo js-fill-location">
+                            <x-icon name="map-pin" />
+                            <span>Use My Location</span>
+                        </button>
+                        <button type="button" class="btn btn-secondary js-pick-location" aria-haspopup="dialog">Choose on Map</button>
+                    </div>
                 </div>
                 <div class="validator-subgrid">
                     <div>
-                        <label>Latitude</label>
-                        <input type="text" name="latitude" value="{{ old('latitude') }}" placeholder="6.688099" class="js-lat">
+                        <label for="disaster-latitude">Latitude</label>
+                        <input type="text" id="disaster-latitude" name="latitude" value="{{ old('latitude') }}" placeholder="6.688099" class="js-lat">
                     </div>
                     <div>
-                        <label>Longitude</label>
-                        <input type="text" name="longitude" value="{{ old('longitude') }}" placeholder="125.166607" class="js-lng">
+                        <label for="disaster-longitude">Longitude</label>
+                        <input type="text" id="disaster-longitude" name="longitude" value="{{ old('longitude') }}" placeholder="125.166607" class="js-lng">
                     </div>
                 </div>
             </div>
@@ -282,12 +319,6 @@
                         <span>Add Affected Family</span>
                     </button>
                 </div>
-            </div>
-
-            <div>
-                <label>General Report Photos</label>
-                <input type="file" name="photos[]" accept="image/*" multiple>
-                <p class="validator-photo-note">Choose overall incident photos here. If validation fails, browser security may require reselecting the files.</p>
             </div>
 
             <div class="validator-actions">
@@ -372,21 +403,24 @@
                 <div class="validator-entry-header">
                     <div>
                         <strong>Accident GPS Coordinates</strong>
-                        <p class="validator-muted">Use browser location or type field-note coordinates.</p>
+                        <p class="validator-muted">Choose the accident location or enter coordinates from your field notes.</p>
                     </div>
-                    <button type="button" class="btn btn-secondary btn-geo js-fill-location">
-                        <x-icon name="map-pin" />
-                        <span>Use My Location</span>
-                    </button>
+                    <div class="coordinate-actions">
+                        <button type="button" class="btn btn-secondary btn-geo js-fill-location">
+                            <x-icon name="map-pin" />
+                            <span>Use My Location</span>
+                        </button>
+                        <button type="button" class="btn btn-secondary js-pick-location" aria-haspopup="dialog">Choose on Map</button>
+                    </div>
                 </div>
                 <div class="validator-subgrid">
                     <div>
-                        <label>Latitude</label>
-                        <input type="text" name="latitude" value="{{ old('latitude') }}" placeholder="6.688099" class="js-lat">
+                        <label for="accident-latitude">Latitude</label>
+                        <input type="text" id="accident-latitude" name="latitude" value="{{ old('latitude') }}" placeholder="6.688099" class="js-lat">
                     </div>
                     <div>
-                        <label>Longitude</label>
-                        <input type="text" name="longitude" value="{{ old('longitude') }}" placeholder="125.166607" class="js-lng">
+                        <label for="accident-longitude">Longitude</label>
+                        <input type="text" id="accident-longitude" name="longitude" value="{{ old('longitude') }}" placeholder="125.166607" class="js-lng">
                     </div>
                 </div>
             </div>
@@ -476,6 +510,18 @@
     </div>
 </section>
 
+<dialog id="coordinate-picker" class="card coordinate-dialog" aria-labelledby="coordinate-picker-title" aria-describedby="coordinate-picker-help">
+    <h2 id="coordinate-picker-title">Choose on Map</h2>
+    <p id="coordinate-picker-help" class="muted">Click or tap a location, or move the map and use its center.</p>
+    <div class="coordinate-map-shell">
+        <div id="coordinate-picker-map" aria-label="Location map. Use the arrow keys to move the map."></div>
+    </div>
+    <form method="dialog" class="coordinate-actions">
+        <button type="button" class="btn btn-primary" id="coordinate-picker-use-center">Use Map Center</button>
+        <button type="submit" class="btn btn-secondary">Cancel</button>
+    </form>
+</dialog>
+
 <template id="family-entry-template">
     <div class="validator-entry">
         <div class="validator-entry-header">
@@ -541,10 +587,13 @@
                     <strong>Family GPS Coordinates</strong>
                     <p class="validator-muted">Optional per-family geotagging for affected-area mapping.</p>
                 </div>
-                <button type="button" class="btn btn-secondary btn-geo js-fill-location">
-                    <x-icon name="map-pin" />
-                    <span>Use My Location</span>
-                </button>
+                <div class="coordinate-actions">
+                    <button type="button" class="btn btn-secondary btn-geo js-fill-location">
+                        <x-icon name="map-pin" />
+                        <span>Use My Location</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary js-pick-location" aria-haspopup="dialog">Choose on Map</button>
+                </div>
             </div>
             <div class="validator-subgrid">
                 <div>
@@ -615,16 +664,18 @@
     const validatorMapPoints = @json($mapPoints);
     const oldFamilies = @json(array_values($oldFamilies));
     const oldPeople = @json(array_values($oldPeople));
+    const osmTiles = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const osmTileOptions = {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+    };
 
     const validatorMap = L.map('validator-submission-map', {
         zoomControl: true,
         scrollWheelZoom: true,
     }).setView([validatorMapCenter.lat, validatorMapCenter.lng], 13);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(validatorMap);
+    L.tileLayer(osmTiles, osmTileOptions).addTo(validatorMap);
 
     const validatorBounds = [];
     const severityStyles = {
@@ -669,6 +720,56 @@
         new ResizeObserver(() => validatorMap.invalidateSize()).observe(document.getElementById('validator-submission-map'));
     }
     window.addEventListener('resize', () => validatorMap.invalidateSize());
+
+    const coordinateDialog = document.getElementById('coordinate-picker');
+    const coordinateMapContainer = document.getElementById('coordinate-picker-map');
+    let coordinateMap;
+    let coordinateRow;
+
+    function selectCoordinates(point) {
+        if (!coordinateDialog.open) {
+            return;
+        }
+
+        const { lat, lng } = point.wrap();
+        coordinateRow.querySelector('.js-lat').value = lat.toFixed(6);
+        coordinateRow.querySelector('.js-lng').value = lng.toFixed(6);
+        coordinateDialog.close();
+    }
+
+    function openCoordinatePicker(row) {
+        const latitude = row.querySelector('.js-lat').value.trim();
+        const longitude = row.querySelector('.js-lng').value.trim();
+        const lat = Number(latitude);
+        const lng = Number(longitude);
+        const hasCoordinates = latitude !== '' && longitude !== ''
+            && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0);
+        coordinateRow = row;
+        coordinateDialog.showModal();
+
+        if (!coordinateMap) {
+            coordinateMap = L.map(coordinateMapContainer);
+            L.tileLayer(osmTiles, osmTileOptions).addTo(coordinateMap);
+            coordinateMap.on('click', (event) => selectCoordinates(event.latlng));
+        }
+
+        coordinateMap.invalidateSize();
+        coordinateMap.setView(
+            hasCoordinates ? [lat, lng] : [validatorMapCenter.lat, validatorMapCenter.lng],
+            hasCoordinates ? 16 : 13,
+            { animate: false },
+        );
+        coordinateMapContainer.focus();
+    }
+
+    coordinateDialog.addEventListener('close', () => {
+        if (!coordinateDialog.open) {
+            coordinateRow = null;
+        }
+    });
+    document.getElementById('coordinate-picker-use-center').addEventListener('click', () => {
+        selectCoordinates(coordinateMap.getCenter());
+    });
 
     function renumberEntries(containerSelector) {
         const container = document.querySelector(containerSelector);
@@ -755,6 +856,12 @@
             return;
         }
 
+        const mapButton = event.target.closest('.js-pick-location');
+        if (mapButton) {
+            openCoordinatePicker(mapButton.closest('.js-geo-row'));
+            return;
+        }
+
         const locationButton = event.target.closest('.js-fill-location');
         if (!locationButton) {
             return;
@@ -763,6 +870,8 @@
         const geoRow = locationButton.closest('.js-geo-row');
         const latInput = geoRow.querySelector('.js-lat');
         const lngInput = geoRow.querySelector('.js-lng');
+        const originalLatitude = latInput.value;
+        const originalLongitude = lngInput.value;
 
         if (!navigator.geolocation) {
             window.alert('Browser geolocation is not available on this device.');
@@ -775,9 +884,15 @@
         locationButton.innerHTML = '<span>Acquiring GPS...</span>';
 
         navigator.geolocation.getCurrentPosition((position) => {
+            locationButton.classList.remove('loading');
+            if (latInput.value !== originalLatitude || lngInput.value !== originalLongitude) {
+                locationButton.disabled = false;
+                locationButton.innerHTML = originalHtml;
+                return;
+            }
+
             latInput.value = position.coords.latitude.toFixed(6);
             lngInput.value = position.coords.longitude.toFixed(6);
-            locationButton.classList.remove('loading');
             locationButton.classList.add('success');
             locationButton.innerHTML = '<span>✓ Location Set</span>';
             setTimeout(() => {

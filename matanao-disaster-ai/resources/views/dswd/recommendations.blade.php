@@ -65,7 +65,12 @@
                         <td>{{ $row['food_packs'] }}</td>
                         <td>{{ $row['medicine_kits'] }}</td>
                         <td>Php {{ number_format($row['cash_assistance'], 2) }}</td>
-                        <td>{{ $row['basis'] }}</td>
+                        <td>
+                            {{ $row['basis'] }}
+                            @if($row['ai_refinement'])
+                                <p class="item-note">{{ $row['ai_refinement']['message'] }}</p>
+                            @endif
+                        </td>
                         <td>
                             {{ $row['validated_by'] }}
                             <br><small>{{ $row['validated_at_label'] }}</small>

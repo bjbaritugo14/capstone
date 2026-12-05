@@ -8,6 +8,7 @@ return [
         'media_email' => env('SUPABASE_MEDIA_EMAIL'),
         'media_password' => env('SUPABASE_MEDIA_PASSWORD'),
         'ca_bundle' => env('SUPABASE_CA_BUNDLE'),
+        'evidence_storage' => env('EVIDENCE_STORAGE', 'local'),
     ],
 
     /*
@@ -44,8 +45,12 @@ return [
     ],
 
     'ollama' => [
-        'base_url' => env('OLLAMA_BASE_URL', 'http://127.0.0.1:11434'),
-        'model' => env('OLLAMA_MODEL', 'llama3.2'),
+        'mode' => env('OLLAMA_MODE', env('APP_ENV', 'production') === 'production' ? 'cloud' : 'local'),
+        'enabled' => env('OLLAMA_ENABLED', true),
+        'base_url' => env('OLLAMA_BASE_URL', env('APP_ENV', 'production') === 'production' ? 'https://ollama.com' : 'http://127.0.0.1:11434'),
+        'api_key' => env('OLLAMA_API_KEY'),
+        'model' => env('OLLAMA_MODEL', ''),
+        'connect_timeout' => env('OLLAMA_CONNECT_TIMEOUT', 3),
         'timeout' => env('OLLAMA_TIMEOUT', 30),
     ],
 

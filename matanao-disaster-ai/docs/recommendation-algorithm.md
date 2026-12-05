@@ -1,6 +1,8 @@
 # Recommendation Algorithm
 
-The recommendation module uses a Decision Tree as the main algorithm and Ollama as an optional local AI assistance layer.
+The recommendation module uses a Decision Tree as the main algorithm and Ollama
+as an optional refinement layer. Production uses Ollama Cloud; local development
+can use a locally installed Ollama model.
 
 ## Inputs
 
@@ -66,7 +68,51 @@ Barangay does not change assistance quantities by itself. It is included in the 
 
 Ollama is not trained from scratch in this project. The system sends structured disaster data and the Decision Tree baseline to Ollama through a prompt. Ollama returns JSON with food packs, medicine kits, cash assistance, and explanation.
 
-If Ollama is unavailable or returns invalid JSON, the system still generates a recommendation using the Decision Tree service.
+If Ollama is unavailable, times out, lacks the configured model, or returns invalid
+or incomplete output, the original Decision Tree values, explanation, and inputs
+are returned unchanged. The separate `ai_refinement` metadata contains a status
+(`refined`, `unavailable`, or `disabled`), a reason, a user-facing message, and the
+configured model name. This status is saved in the input snapshot, audit trail,
+API response, and recommendation pages. No database migration is needed.
+
+### Local setup
+
+1. Install Ollama on the computer running the Laravel backend. Start the Ollama
+   app or run `ollama serve` if a server is not already running.
+2. Run `ollama list` to see installed models. Set `OLLAMA_MODEL` to an actual
+   installed model name. If the list is empty, choose and install a model with
+   `ollama pull <model-name>` first. The app never installs a model automatically.
+3. Configure Laravel's `.env`:
+
+   ```env
+   OLLAMA_MODE=local
+   OLLAMA_ENABLED=true
+   OLLAMA_BASE_URL=http://127.0.0.1:11434
+   OLLAMA_MODEL=your-installed-model-name
+   OLLAMA_CONNECT_TIMEOUT=3
+   OLLAMA_TIMEOUT=30
+   ```
+
+   `your-installed-model-name` is a placeholder; use the name from `ollama list`.
+   A larger model or a slow first load may need a longer `OLLAMA_TIMEOUT`.
+4. Run `php artisan config:clear`, then start Laravel locally with
+   `php artisan serve`. In the application settings, enable
+   **Allow Ollama-assisted refinement**.
+5. Check `http://127.0.0.1:11434/api/tags` for available models, then generate a
+   recommendation for a validated report in the local Laravel application.
+
+Laravel calls Ollama's native `POST /api/generate` endpoint from the backend with
+JSON output and streaming disabled. Both connection and overall request timeouts
+are bounded. Local mode needs no API key and never sends a configured cloud key
+to the local endpoint. There is no browser-to-Ollama request or automatic model
+download in this workflow.
+
+`localhost` always refers to the machine running the backend. For Laravel in a
+local Docker container, use an appropriate host address such as
+`http://host.docker.internal:11434` where supported. The Vercel deployment uses
+`OLLAMA_MODE=cloud` and does not depend on your PC. See `DEPLOYMENT.md` for the
+cloud URL, model, API key, and timeout variables. Your PC and local Ollama only
+need to remain running when using local development mode.
 
 Every generated recommendation stores its basis, source, and input snapshot for recommendation history and DSWD review.
 

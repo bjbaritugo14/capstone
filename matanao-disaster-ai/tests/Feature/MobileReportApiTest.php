@@ -2,18 +2,21 @@
 
 namespace Tests\Feature;
 
-use App\Models\Barangay;
 use App\Models\AffectedFamily;
+use App\Models\Barangay;
 use App\Models\DamageReport;
 use App\Models\IncidentLocation;
 use App\Models\ReportImage;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class MobileReportApiTest extends TestCase
@@ -171,8 +174,31 @@ class MobileReportApiTest extends TestCase
         $this->assertDatabaseCount('disaster_reports', 0);
     }
 
-    public function test_mobile_report_photo_paths_are_public_urls_but_updates_keep_storage_paths(): void
+    public static function photoStorageCases(): array
     {
+        return ['local' => [false], 'supabase' => [true]];
+    }
+
+    #[DataProvider('photoStorageCases')]
+    public function test_mobile_report_photo_paths_are_public_urls_but_updates_keep_storage_paths(bool $remote): void
+    {
+        Storage::fake('public');
+        $path = $remote ? 'supabase://mobile-evidence/laravel/report-photos/family.jpg' : 'report-photos/family.jpg';
+        $expectedUrl = $remote
+            ? 'https://evidence.test/storage/v1/object/sign/mobile-evidence/laravel/report-photos/family.jpg?token='.str_repeat('a', 400)
+            : url('storage/report-photos/family.jpg');
+        if ($remote) {
+            config(['services.supabase' => [
+                'url' => 'https://evidence.test', 'anon_key' => 'test-key',
+                'media_email' => 'media@example.test', 'media_password' => 'test-password',
+            ]]);
+            Http::fake([
+                '*/auth/v1/token*' => Http::response(['access_token' => 'test-token']),
+                '*/storage/v1/object/sign/*' => Http::response(['signedURL' => substr($expectedUrl, strlen('https://evidence.test/storage/v1'))]),
+            ]);
+        } else {
+            Storage::disk('public')->put($path, 'retained-photo');
+        }
         $user = $this->createFieldUser();
         $barangay = Barangay::create([
             'barangay_name' => 'Asbang',
@@ -214,14 +240,14 @@ class MobileReportApiTest extends TestCase
         ReportImage::create([
             'report_id' => $report->report_id,
             'family_id' => $family->family_id,
-            'image_path' => 'report-photos/family.jpg',
+            'image_path' => $path,
         ]);
 
         Sanctum::actingAs($user);
 
         $photoUrl = $this->getJson('/api/reports')
             ->assertOk()
-            ->assertJsonPath('0.families.0.photos.0', url('storage/report-photos/family.jpg'))
+            ->assertJsonPath('0.families.0.photos.0', $expectedUrl)
             ->json('0.families.0.photos.0');
 
         $this->putJson("/api/reports/{$report->report_id}", [
@@ -247,16 +273,21 @@ class MobileReportApiTest extends TestCase
             ],
             'existing_family_photos_0' => [$photoUrl],
         ])->assertOk()
-            ->assertJsonPath('families.0.photos.0', url('storage/report-photos/family.jpg'));
+            ->assertJsonPath('families.0.photos.0', $expectedUrl);
 
         $this->assertDatabaseHas('report_images', [
             'report_id' => $report->report_id,
-            'image_path' => 'report-photos/family.jpg',
+            'image_path' => $path,
         ]);
 
         $this->assertDatabaseMissing('report_images', [
             'image_path' => $photoUrl,
         ]);
+        if ($remote) {
+            Http::assertNotSent(fn (Request $request) => $request->method() === 'DELETE');
+        } else {
+            Storage::disk('public')->assertExists($path);
+        }
     }
 
     public function test_mobile_report_stores_a_family_photo_larger_than_two_megabytes(): void
