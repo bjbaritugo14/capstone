@@ -1,0 +1,20 @@
+.funding-section { margin-bottom: 24px; }
+.funding-section h3 { margin: 20px 0 10px; }
+.funding-section summary { cursor: pointer; font-weight: 600; }
+.funding-section .form-grid { margin-bottom: 16px; }
+.funding-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.funding-actions .field { margin: 0; }
+.funding-filters { margin-bottom: 16px; }
+.funding-filters input[type="search"] { min-width: min(230px, 100%); }
+.funding-pagination { justify-content: flex-end; align-items: center; margin-top: 14px; }
+.funding-adjustment { min-width: 200px; display: grid; gap: 8px; margin-top: 8px; }
+.funding-explanation { min-width: 220px; }
+.funding-nowrap { white-space: nowrap; }
+.funding-meter { display: block; width: 100%; height: 18px; accent-color: var(--primary); }
+.funding-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 16px; }
+.funding-summary dt { color: var(--muted); font-size: 13px; }
+.funding-summary dd { margin: 3px 0 0; font-weight: 700; }
+.funding-breakdowns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; }
+.funding-breakdowns > div { min-width: 0; }
+.funding-stats .stat-card { min-height: 92px; }
+.funding-stats .stat-card > strong { font-size: clamp(17px, 2vw, 25px); overflow-wrap: anywhere; }

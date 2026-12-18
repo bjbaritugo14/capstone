@@ -21,7 +21,7 @@ export function ReportProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(false);
 
   const refreshReports = async () => {
-    if (!isAuthenticated && !api.useMockApi) {
+    if (!isAuthenticated) {
       setReports([]);
       return;
     }
@@ -29,7 +29,6 @@ export function ReportProvider({ children }: PropsWithChildren) {
     setLoading(true);
     try {
       const data = await api.getReports(token || undefined);
-      console.log('[ReportContext] Got reports:', data.length);
       setReports(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('[ReportContext] Failed to fetch reports:', err);
@@ -40,7 +39,7 @@ export function ReportProvider({ children }: PropsWithChildren) {
   };
 
   useEffect(() => {
-    if (isAuthenticated || api.useMockApi) {
+    if (isAuthenticated) {
       refreshReports();
     } else {
       setReports([]);
@@ -53,8 +52,7 @@ export function ReportProvider({ children }: PropsWithChildren) {
       loading,
       refreshReports,
       createReport: async (payload) => {
-        const result = await api.createReport(payload, token || undefined);
-        console.log('[ReportContext] Report created on server, ID:', result?.id);
+        await api.createReport(payload, token || undefined);
         await refreshReports();
       },
       updateReport: async (id, payload) => {

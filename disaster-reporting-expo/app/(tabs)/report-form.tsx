@@ -282,7 +282,6 @@ export default function ReportFormScreen() {
       severity: normalizedFamilies[0]?.severity || form.severity,
       latitude: familyWithCoordinates?.latitude || form.latitude,
       longitude: familyWithCoordinates?.longitude || form.longitude,
-      photos: normalizedFamilies.flatMap((family) => family.photos || []),
       affectedStructures: normalizedFamilies.length,
     };
 

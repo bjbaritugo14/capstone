@@ -1,2 +1,13 @@
 .env
+.env.*
+!.env.example
+auth.json
 node_modules/
+*.log
+.DS_Store
+Thumbs.db
+~$*
+/.vercel-cli/
+/.vercel-cli-cache/
+/database.sql
+/.migration-backups/

@@ -1,121 +1,92 @@
-import { File } from 'expo-file-system';
-import { randomUUID } from 'expo-crypto';
 import { Platform } from 'react-native';
-import { supabase } from './supabase';
 import { BarangayOption, Report, ReportPayload, User, VehicularAccident, VehicularAccidentPayload } from '../types';
 
-const BUCKET = 'mobile-evidence';
-const PREFIX = `supabase://${BUCKET}/`;
+const baseUrl = (process.env.EXPO_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
 
-async function rpc<T>(action: string, payload: unknown = {}, recordId?: number): Promise<T> {
-  const { data, error } = await supabase.rpc('mobile_api', { action, payload, record_id: recordId ?? null });
-  if (error) throw new Error(error.message);
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function request<T>(endpoint: string, token?: string, method = 'GET', body?: FormData | object): Promise<T> {
+  let response: Response;
+  const multipart = body instanceof FormData;
+  try {
+    response = await fetch(baseUrl + endpoint, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: multipart ? body : body && JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Cannot reach the Laravel server. Check the network and API address.');
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const validation = data?.errors ? Object.values(data.errors).flat().join('\n') : '';
+    throw new ApiError(validation || data?.message || `Request failed (${response.status}).`, response.status);
+  }
   return data as T;
 }
 
-// Keep the storage reference on signed URLs; edits must not save an expiring URL.
-function storedPhoto(uri: string): string {
-  const marker = '#mobile-object=';
-  const index = uri.lastIndexOf(marker);
-  return index < 0 ? uri : decodeURIComponent(uri.slice(index + marker.length));
-}
-async function displayPhoto(reference: string): Promise<string> {
-  if (!reference.startsWith(PREFIX)) return reference;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(reference.slice(PREFIX.length), 86400);
-  if (error) throw new Error(`Unable to load photo: ${error.message}`);
-  return `${data.signedUrl}#mobile-object=${encodeURIComponent(reference)}`;
-}
-async function displayRecord<T extends Report | VehicularAccident>(record: T): Promise<T> {
-  const result = { ...record, photos: await Promise.all(record.photos.map(displayPhoto)) };
-  if ('families' in result) result.families = await Promise.all(result.families.map(async family => ({
-    ...family, photos: await Promise.all(family.photos.map(displayPhoto)),
-  })));
-  return result;
+async function appendPhoto(form: FormData, field: string, retainedField: string | undefined, uri: string) {
+  if (/^https?:\/\//i.test(uri)) {
+    if (retainedField) form.append(retainedField + '[]', uri);
+    return;
+  }
+  const suffix = uri.split(/[?#]/)[0].match(/\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i)?.[1]?.toLowerCase() ?? 'jpg';
+  const filename = `evidence.${suffix}`;
+  if (Platform.OS === 'web') {
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error('Cannot read the selected photo.');
+    form.append(field + '[]', await response.blob(), filename);
+  } else {
+    const photo = { uri, name: filename, type: `image/${suffix === 'jpg' ? 'jpeg' : suffix}` };
+    form.append(field + '[]', photo as unknown as Blob);
+  }
 }
 
-async function saveWithPhotos<T extends Report | VehicularAccident>(
-  action: string, payload: ReportPayload | VehicularAccidentPayload, recordId?: number,
-): Promise<T> {
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) throw new Error('Please log in again.');
-  const uploaded: string[] = [];
-  const cache = new Map<string, Promise<string>>();
-  const upload = (uri: string): Promise<string> => {
-    if (cache.has(uri)) return cache.get(uri)!;
-    const promise = (async () => {
-      const reference = storedPhoto(uri);
-      if (reference.startsWith(PREFIX) || /^https?:\/\//.test(reference)) return reference;
-      const bytes = Platform.OS === 'web' ? await (await fetch(uri)).arrayBuffer() : await new File(uri).arrayBuffer();
-      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('Each photo must be 10 MB or smaller.');
-      const extension = uri.split('?')[0].split('.').pop()?.toLowerCase();
-      const ext = extension && ['jpg','jpeg','png','webp','heic','heif'].includes(extension) ? extension : 'jpg';
-      const path = `${user.id}/${randomUUID()}.${ext}`;
-      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, bytes, { contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}` });
-      if (uploadError) throw new Error(`Photo upload failed: ${uploadError.message}`);
-      uploaded.push(path);
-      return PREFIX + path;
-    })();
-    cache.set(uri, promise);
-    return promise;
-  };
-  let saved: T;
-  try {
-    const photos: string[] = [];
-    for (const photo of payload.photos) photos.push(await upload(photo));
-    const prepared = { ...payload, photos };
-    if ('families' in prepared) {
-      const families = [];
-      for (const family of prepared.families) {
-        const familyPhotos = [];
-        for (const photo of family.photos) familyPhotos.push(await upload(photo));
-        families.push({ ...family, photos: familyPhotos });
-      }
-      prepared.families = families;
-    }
-    saved = await rpc<T>(action, prepared, recordId);
-  } catch (error) {
-    // A lost response can follow a committed save; preserve evidence in that case.
-    const message = error instanceof Error ? error.message : '';
-    if (uploaded.length && !/fetch|network|timeout|abort/i.test(message)) {
-      await supabase.storage.from(BUCKET).remove(uploaded).catch(() => undefined);
-    }
-    throw error;
+async function save<T>(endpoint: string, payload: ReportPayload | VehicularAccidentPayload, token?: string, id?: number) {
+  const form = new FormData();
+  const { photos, ...fields } = payload;
+  for (const [field, value] of Object.entries(fields)) {
+    if (field === 'families') continue;
+    form.append(field, typeof value === 'object' ? JSON.stringify(value) : String(value ?? ''));
   }
-  return displayRecord(saved);
+  if (id !== undefined) form.append('_method', 'PUT');
+  if ('families' in payload) {
+    const families = payload.families.map(({ photos: _photos, ...family }) => family);
+    form.append('families', JSON.stringify(families));
+    for (const [index, family] of payload.families.entries()) {
+      for (const photo of family.photos) {
+        await appendPhoto(form, `family_photos_${index}`, id === undefined ? undefined : `existing_family_photos_${index}`, photo);
+      }
+    }
+  }
+  for (const photo of photos) {
+    await appendPhoto(form, 'photos', id === undefined ? undefined : 'existing_photos', photo);
+  }
+  return request<T>(id === undefined ? endpoint : `${endpoint}/${id}`, token, 'POST', form);
 }
 
 export const api = {
-  useMockApi: false,
-  getProfile: () => rpc<User>('profile'),
-  async login(email: string, password: string): Promise<{ token: string; user: User }> {
-    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    if (error) throw new Error(error.message);
-    try { return { token: data.session.access_token, user: await rpc<User>('profile') }; }
-    catch (error) { await supabase.auth.signOut({ scope: 'local' }); throw error; }
-  },
-  async logout(_token?: string) {
-    const { error } = await supabase.auth.signOut({ scope: 'local' });
-    if (error) throw new Error(error.message);
-  },
-  async getReports(_token?: string): Promise<Report[]> {
-    return Promise.all((await rpc<Report[]>('reports')).map(displayRecord));
-  },
-  getBarangays: (_token?: string) => rpc<BarangayOption[]>('barangays'),
-  createReport: (payload: ReportPayload, _token?: string) => saveWithPhotos<Report>('save_report', payload),
-  updateReport: (id: number, payload: ReportPayload, _token?: string) => saveWithPhotos<Report>('save_report', payload, id),
-  async deleteReport(id: number, _token?: string) { await rpc('delete_report', {}, id); return true; },
-  async updatePassword(currentPassword: string, newPassword: string, _token?: string) {
-    const { data: { user }, error } = await supabase.auth.getUser();
-    if (error || !user?.email) throw new Error('Please log in again.');
-    await this.login(user.email, currentPassword);
-    const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
-    if (updateError) throw new Error(updateError.message);
-    return { message: 'Password updated.' };
-  },
-  async getVehicularAccidents(_token?: string): Promise<VehicularAccident[]> {
-    return Promise.all((await rpc<VehicularAccident[]>('accidents')).map(displayRecord));
-  },
-  createVehicularAccident: (payload: VehicularAccidentPayload, _token?: string) => saveWithPhotos<VehicularAccident>('save_accident', payload),
-  updateVehicularAccident: (id: number, payload: VehicularAccidentPayload, _token?: string) => saveWithPhotos<VehicularAccident>('save_accident', payload, id),
-  async deleteVehicularAccident(id: number, _token?: string) { await rpc('delete_accident', {}, id); return true; },
+  getProfile: (token: string) => request<User>('/profile', token),
+  login: (email: string, password: string) => request<{ token: string; user: User }>('/login', undefined, 'POST', { email: email.trim(), password }),
+  logout: (token?: string) => request('/logout', token, 'POST'),
+  getReports: (token?: string) => request<Report[]>('/reports', token),
+  getBarangays: (token?: string) => request<BarangayOption[]>('/barangays', token),
+  createReport: (payload: ReportPayload, token?: string) => save<Report>('/reports', payload, token),
+  updateReport: (id: number, payload: ReportPayload, token?: string) => save<Report>('/reports', payload, token, id),
+  async deleteReport(id: number, token?: string) { await request(`/reports/${id}`, token, 'DELETE'); return true; },
+  updatePassword: (currentPassword: string, newPassword: string, token?: string) => request('/profile/password', token, 'PUT', {
+    current_password: currentPassword, password: newPassword, password_confirmation: newPassword,
+  }),
+  getVehicularAccidents: (token?: string) => request<VehicularAccident[]>('/vehicular-accidents', token),
+  createVehicularAccident: (payload: VehicularAccidentPayload, token?: string) => save<VehicularAccident>('/vehicular-accidents', payload, token),
+  updateVehicularAccident: (id: number, payload: VehicularAccidentPayload, token?: string) => save<VehicularAccident>('/vehicular-accidents', payload, token, id),
+  async deleteVehicularAccident(id: number, token?: string) { await request(`/vehicular-accidents/${id}`, token, 'DELETE'); return true; },
 };

@@ -7,9 +7,14 @@ expo-env.d.ts
 
 # Expo
 .expo/
+/dist/
+/dist-release/
+*.log
 
 # Dependencies
 node_modules/
 
 # Environment
 .env
+.env.*
+!.env.example

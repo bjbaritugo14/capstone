@@ -21,7 +21,7 @@ export function VehicularAccidentProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(false);
 
   const refreshAccidents = async () => {
-    if (!isAuthenticated && !api.useMockApi) {
+    if (!isAuthenticated) {
       setAccidents([]);
       return;
     }
@@ -38,7 +38,7 @@ export function VehicularAccidentProvider({ children }: PropsWithChildren) {
   };
 
   useEffect(() => {
-    if (isAuthenticated || api.useMockApi) {
+    if (isAuthenticated) {
       refreshAccidents();
     } else {
       setAccidents([]);
